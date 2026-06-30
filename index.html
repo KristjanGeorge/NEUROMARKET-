@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NEUROMARKET — Mercado Secundario de Tokens</title>
+    <meta name="description" content="Mercado secundario P2P de tokens mineros. Compra, vende y subasta tokens NEUTOKEN entre wallets neuroID. Powered by Neuron Platform." />
+    <meta name="keywords" content="mercado secundario, tokenización, NEUROCOIN, neuroID, minería Chile, blockchain, P2P" />
+    <meta property="og:title" content="NEUROMARKET — Mercado Secundario" />
+    <meta property="og:description" content="Compra y vende tokens mineros entre wallets neuroID. Comisión 1.4% por transacción." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+
+      <!-- ── TOP NAV ─────────────────────────────────────────── -->
+      <header class="navbar glass" id="navbar">
+        <div class="navbar-inner max-w">
+          <a href="#/" class="brand" data-link="/">
+            <div class="brand-icon">🏪</div>
+            <div>
+              <div class="brand-name">NEUROMARKET</div>
+              <div class="brand-sub">Mercado Secundario · Neuron Platform</div>
+            </div>
+          </a>
+
+          <nav class="nav-links" id="navLinks" aria-label="Principal">
+            <a href="#/market"     class="nav-link" data-link="/market">Mercado</a>
+            <a href="#/auctions"   class="nav-link" data-link="/auctions">Subastas</a>
+            <a href="#/wallet"     class="nav-link" data-link="/wallet">Wallet</a>
+            <a href="#/dashboard"  class="nav-link" data-link="/dashboard">Portfolio</a>
+          </nav>
+
+          <div class="nav-actions" id="navActions"></div>
+
+          <button class="hamburger" id="hamburger" aria-label="Menú móvil" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+
+        <!-- Mobile drawer -->
+        <div class="mobile-menu hidden" id="mobileMenu">
+          <a href="#/market"    class="nav-link" data-link="/market">Mercado</a>
+          <a href="#/auctions"  class="nav-link" data-link="/auctions">Subastas</a>
+          <a href="#/wallet"    class="nav-link" data-link="/wallet">Wallet</a>
+          <a href="#/dashboard" class="nav-link" data-link="/dashboard">Portfolio</a>
+          <hr class="mobile-divider" />
+          <div id="mobileActions"></div>
+        </div>
+      </header>
+
+      <!-- ── PAGE ROOT ───────────────────────────────────────── -->
+      <main id="root" tabindex="-1"></main>
+
+      <!-- ── FOOTER ──────────────────────────────────────────── -->
+      <footer class="footer">
+        <div class="footer-inner max-w">
+          <div class="footer-top">
+            <div>
+              <div class="brand" style="margin-bottom:12px">
+                <div class="brand-icon">🏪</div>
+                <div>
+                  <div class="brand-name">NEUROMARKET</div>
+                  <div class="brand-sub">Mercado Secundario · Neuron Platform · IEEE P1451.99</div>
+                </div>
+              </div>
+              <p class="footer-desc">
+                Plataforma P2P para la transacción de tokens mineros entre wallets neuroID.
+                Comisión 0.9% al mercado + 0.5% al banco escrow por transacción.
+                Activos simulados. No constituye oferta pública de valores.
+              </p>
+            </div>
+            <div class="footer-links-col">
+              <strong>Mercado</strong>
+              <a href="#/market">Comprar tokens</a>
+              <a href="#/auctions">Subastas activas</a>
+              <a href="#/wallet">Mi wallet</a>
+              <a href="#/auth/register">Crear Neuro ID</a>
+            </div>
+            <div class="footer-links-col">
+              <strong>Legal</strong>
+              <span>No constituye oferta pública de valores</span>
+              <span>NEUROCOIN no es moneda de curso legal</span>
+              <span>Sujeto a regulación CMF Chile</span>
+              <span>Comisión total: 1.4% por transacción</span>
+            </div>
+          </div>
+          <div class="footer-bottom">
+            <span>© 2026 NEUROMARKET · Neuron Platform LynxNode · IEEE P1451.99</span>
+            <div class="footer-badges">
+              <span class="badge">NEUROCOIN 1:1 USD</span>
+              <span class="badge">W3C DID</span>
+              <span class="badge">Ed25519</span>
+              <span class="badge">IEEE P1451.99</span>
+              <span class="badge">P2P Secundario</span>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+    </div><!-- /#app -->
+
+    <!-- ── TOAST STACK ─────────────────────────────────────── -->
+    <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- ── MODAL ───────────────────────────────────────────── -->
+    <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal-box" id="modalBox">
+        <button class="modal-close" id="modalClose" aria-label="Cerrar modal">✕</button>
+        <div id="modalContent"></div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
