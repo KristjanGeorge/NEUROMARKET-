@@ -67,6 +67,7 @@ function startPriceSim() {
     updateTickerDOM();
     updateHeatmapCells();
     updateTerminalBar();
+    updateLiveCardPrices();
   }, 2800);
 }
 
@@ -930,42 +931,77 @@ function renderLanding() {
 
 /* ── SELL CARD ───────────────────────────────────────────── */
 function sellCard(l) {
-  const p = PROJECTS[l.projectId];
+  const p     = PROJECTS[l.projectId];
   if (!p) return '';
-  const total = l.qty * l.price;
-  const comm  = calcCommission(total);
+  const ps    = PRICE_STATE[l.projectId] || {};
+  const ref   = ps.price    || p.basePrice;
+  const chg   = ps.change24h || 0;
+  const isUp  = chg >= 0;
+  // premium: how much above/below live market price the listing is
+  const prem  = (l.price - ref) / ref * 100;
+  const premUp = prem >= 0;
+  const total  = l.qty * l.price;
+
   return `
-  <article class="card listing-card">
-    <div class="listing-card-header">
+  <article class="card listing-card" id="lcard-${l.id}">
+    <!-- sparkline full-width -->
+    <div id="lcard-spark-${l.id}" style="padding:0;line-height:0;border-radius:var(--r-lg) var(--r-lg) 0 0;overflow:hidden;opacity:.7">
+      ${sparklineSVG(ps.history || [], 400, 36)}
+    </div>
+
+    <div class="listing-card-header" style="padding-top:14px">
       <div>
         <div class="listing-name">${p.name}</div>
         <div class="listing-sub">${p.icon} ${p.mineral} · ${p.region}</div>
       </div>
       <span class="listing-symbol">🏷️ ${p.symbol}</span>
     </div>
-    <div class="listing-tags">
+
+    <!-- live price row -->
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 10px;border-bottom:1px solid var(--border)">
+      <div style="display:flex;align-items:baseline;gap:6px">
+        <span style="font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2)">Precio live</span>
+        <span style="font-family:monospace;font-size:15px;font-weight:800;color:var(--ink)" id="lcard-ref-${l.id}">${ref.toFixed(3)}</span>
+        <span style="font-size:10px" class="live-dot" title="En vivo"></span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:${isUp?'rgba(34,197,94,.12)':'rgba(239,68,68,.12)'};color:${isUp?'var(--success)':'var(--danger)'}" id="lcard-chg-${l.id}">
+          ${isUp ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%
+        </span>
+        <span style="font-size:10px;padding:2px 7px;border-radius:4px;background:${premUp?'rgba(239,68,68,.1)':'rgba(34,197,94,.1)'};color:${premUp?'var(--danger)':'var(--success)'}" id="lcard-prem-${l.id}" title="${premUp?'Premium sobre precio live':'Descuento vs precio live'}">
+          ${premUp ? '+' : ''}${prem.toFixed(2)}% ${premUp ? 'premium' : 'descuento'}
+        </span>
+      </div>
+    </div>
+
+    <div class="listing-tags" style="padding:10px 20px 0">
       <span class="tag tag-sell">Venta directa</span>
       <span class="tag tag-project">${p.symbol}</span>
       <span class="tag tag-mineral">${p.mineral}</span>
     </div>
+
     <div class="listing-metrics">
       <div class="metric-cell">
-        <div class="metric-label">Precio NC/token</div>
+        <div class="metric-label">Precio oferta</div>
         <div class="metric-value grad">${l.price.toFixed(3)}</div>
+        <div style="font-size:9px;color:var(--muted2);margin-top:2px">NC / token</div>
       </div>
       <div class="metric-cell">
         <div class="metric-label">Cantidad</div>
         <div class="metric-value">${l.qty.toLocaleString('es-CL')}</div>
+        <div style="font-size:9px;color:var(--muted2);margin-top:2px">tokens</div>
       </div>
       <div class="metric-cell">
         <div class="metric-label">Total</div>
-        <div class="metric-value">${fmtUSD(total)}</div>
+        <div class="metric-value">${fmtNC(total)}</div>
+        <div style="font-size:9px;color:var(--muted2);margin-top:2px">${fmtUSD(total)}</div>
       </div>
     </div>
+
     <div class="card-actions">
       <button class="btn btn-primary btn-sm" style="flex:1" data-action="buy-sell" data-id="${l.id}">Comprar</button>
       <button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--muted2)" data-action="view-commission" data-id="${l.id}">
-        Comisión: ${fmtPct(TOTAL_FEE_PCT * 100)}
+        Comisión 1.4%
       </button>
     </div>
     <div style="padding:8px 20px;border-top:1px solid var(--border);font-size:10px;color:var(--muted2)">
@@ -974,14 +1010,83 @@ function sellCard(l) {
   </article>`;
 }
 
+/* actualiza los precios live en tarjetas ya renderizadas */
+function updateLiveCardPrices() {
+  state.sells.forEach(l => {
+    const ps  = PRICE_STATE[l.projectId];
+    if (!ps) return;
+    const chg  = ps.change24h;
+    const isUp = chg >= 0;
+    const prem = (l.price - ps.price) / ps.price * 100;
+    const premUp = prem >= 0;
+
+    const refEl  = document.getElementById('lcard-ref-'  + l.id);
+    const chgEl  = document.getElementById('lcard-chg-'  + l.id);
+    const premEl = document.getElementById('lcard-prem-' + l.id);
+    const spkEl  = document.getElementById('lcard-spark-' + l.id);
+
+    if (refEl) {
+      const prev = parseFloat(refEl.textContent);
+      refEl.textContent = ps.price.toFixed(3);
+      if (prev !== ps.price) {
+        const fc = ps.price > prev ? 'flash-up' : 'flash-down';
+        refEl.classList.remove('flash-up','flash-down');
+        void refEl.offsetWidth;
+        refEl.classList.add(fc);
+        refEl.addEventListener('animationend', () => refEl.classList.remove(fc), { once: true });
+      }
+    }
+    if (chgEl) {
+      chgEl.textContent = (isUp ? '▲ ' : '▼ ') + Math.abs(chg).toFixed(2) + '%';
+      chgEl.style.color      = isUp ? 'var(--success)' : 'var(--danger)';
+      chgEl.style.background = isUp ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.12)';
+    }
+    if (premEl) {
+      premEl.textContent      = (premUp ? '+' : '') + prem.toFixed(2) + '% ' + (premUp ? 'premium' : 'descuento');
+      premEl.style.color      = premUp ? 'var(--danger)' : 'var(--success)';
+      premEl.style.background = premUp ? 'rgba(239,68,68,.1)' : 'rgba(34,197,94,.1)';
+    }
+    if (spkEl)  spkEl.innerHTML = sparklineSVG(ps.history || [], 400, 36);
+  });
+
+  // update auction cards too
+  state.auctions.forEach(a => {
+    const ps  = PRICE_STATE[a.projectId];
+    if (!ps) return;
+    const chg  = ps.change24h;
+    const isUp = chg >= 0;
+    const refEl = document.getElementById('acard-ref-'  + a.id);
+    const chgEl = document.getElementById('acard-chg-'  + a.id);
+    const spkEl = document.getElementById('acard-spark-' + a.id);
+    if (refEl)  refEl.textContent = ps.price.toFixed(3);
+    if (chgEl) {
+      chgEl.textContent = (isUp ? '▲ ' : '▼ ') + Math.abs(chg).toFixed(2) + '%';
+      chgEl.style.color = isUp ? 'var(--success)' : 'var(--danger)';
+    }
+    if (spkEl)  spkEl.innerHTML = sparklineSVG(ps.history || [], 400, 36);
+  });
+}
+
 /* ── AUCTION CARD ────────────────────────────────────────── */
 function auctionCard(a, compact = false) {
-  const p = PROJECTS[a.projectId];
+  const p      = PROJECTS[a.projectId];
   if (!p) return '';
+  const ps     = PRICE_STATE[a.projectId] || {};
+  const ref    = ps.price    || p.basePrice;
+  const chg    = ps.change24h || 0;
+  const isUp   = chg >= 0;
   const totalNC = a.qty * a.currentBid;
+  // discount vs market: positive = bid below market (good for buyer)
+  const disc   = (ref - a.currentBid) / ref * 100;
+
   return `
-  <div class="auction-card">
-    <div class="auction-header">
+  <div class="auction-card" id="acard-${a.id}">
+    <!-- sparkline header -->
+    <div id="acard-spark-${a.id}" style="line-height:0;border-radius:var(--r-lg) var(--r-lg) 0 0;overflow:hidden;opacity:.65">
+      ${sparklineSVG(ps.history || [], 400, 34)}
+    </div>
+
+    <div class="auction-header" style="padding-top:14px">
       <div class="d-flex align-center gap-8">
         <span class="listing-symbol auction">⏱ ${p.symbol}</span>
         <div>
@@ -991,6 +1096,24 @@ function auctionCard(a, compact = false) {
       </div>
       <span class="chip ${a.bidCount > 5 ? 'green' : 'yellow'}">${a.bidCount} oferta${a.bidCount!==1?'s':''}</span>
     </div>
+
+    <!-- live price row -->
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 20px 10px;border-bottom:1px solid var(--border)">
+      <div style="display:flex;align-items:baseline;gap:6px">
+        <span style="font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2)">Precio live</span>
+        <span style="font-family:monospace;font-size:15px;font-weight:800;color:var(--ink)" id="acard-ref-${a.id}">${ref.toFixed(3)}</span>
+        <span class="live-dot" style="margin-left:2px" title="En vivo"></span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:${isUp?'rgba(34,197,94,.12)':'rgba(239,68,68,.12)'};color:${isUp?'var(--success)':'var(--danger)'}" id="acard-chg-${a.id}">
+          ${isUp ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%
+        </span>
+        ${disc > 0
+          ? `<span style="font-size:10px;padding:2px 7px;border-radius:4px;background:rgba(34,197,94,.1);color:var(--success)">−${disc.toFixed(2)}% vs market</span>`
+          : `<span style="font-size:10px;padding:2px 7px;border-radius:4px;background:rgba(239,68,68,.08);color:var(--danger)">+${Math.abs(disc).toFixed(2)}% vs market</span>`}
+      </div>
+    </div>
+
     <div class="auction-body">
       <div class="auction-meta">
         <div class="auction-meta-item">
@@ -998,12 +1121,12 @@ function auctionCard(a, compact = false) {
           <div class="auction-meta-value">${a.qty.toLocaleString('es-CL')}</div>
         </div>
         <div class="auction-meta-item">
-          <div class="auction-meta-label">Precio actual</div>
-          <div class="auction-meta-value" style="color:var(--accent)">${fmtNC(a.currentBid)}</div>
+          <div class="auction-meta-label">Puja actual</div>
+          <div class="auction-meta-value" style="color:var(--accent)">${a.currentBid.toFixed(3)} NC</div>
         </div>
         <div class="auction-meta-item">
           <div class="auction-meta-label">Mín. oferta</div>
-          <div class="auction-meta-value">${fmtNC(a.minBid)}</div>
+          <div class="auction-meta-value">${a.minBid.toFixed(3)} NC</div>
         </div>
         <div class="auction-meta-item">
           <div class="auction-meta-label">Total est.</div>
@@ -1014,9 +1137,7 @@ function auctionCard(a, compact = false) {
     <div class="auction-footer">
       <span class="time-left">⏱ ${timeLeft(a.endsAt)}</span>
       <div class="d-flex gap-8">
-        <span style="font-size:10px;color:var(--muted2);align-self:center">
-          ${a.seller.slice(0,20)}…
-        </span>
+        <span style="font-size:10px;color:var(--muted2);align-self:center">${a.seller.slice(0,20)}…</span>
         <button class="btn btn-market btn-sm" data-action="place-bid" data-auc="${a.id}">Ofertar</button>
       </div>
     </div>
