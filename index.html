@@ -14,6 +14,13 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <!-- ── TICKER TAPE ───────────────────────────────────────── -->
+    <div class="ticker-tape" id="tickerTape" aria-hidden="true">
+      <div class="ticker-track" id="tickerTrack">
+        <span class="ticker-loading">Cargando precios…</span>
+      </div>
+    </div>
+
     <div id="app">
 
       <!-- ── TOP NAV ─────────────────────────────────────────── -->
@@ -28,6 +35,7 @@
           </a>
 
           <nav class="nav-links" id="navLinks" aria-label="Principal">
+            <a href="#/map"        class="nav-link" data-link="/map">🗺 Mapa</a>
             <a href="#/market"     class="nav-link" data-link="/market">Mercado</a>
             <a href="#/auctions"   class="nav-link" data-link="/auctions">Subastas</a>
             <a href="#/wallet"     class="nav-link" data-link="/wallet">Wallet</a>
@@ -43,6 +51,7 @@
 
         <!-- Mobile drawer -->
         <div class="mobile-menu hidden" id="mobileMenu">
+          <a href="#/map"       class="nav-link" data-link="/map">🗺 Mapa</a>
           <a href="#/market"    class="nav-link" data-link="/market">Mercado</a>
           <a href="#/auctions"  class="nav-link" data-link="/auctions">Subastas</a>
           <a href="#/wallet"    class="nav-link" data-link="/wallet">Wallet</a>

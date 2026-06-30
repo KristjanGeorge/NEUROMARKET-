@@ -29,6 +29,547 @@ const PROJECTS = {
 
 const FIAT_RATES = { CLP: 900, USD: 1 };
 
+/* ── LIVE PRICE SIMULATION ───────────────────────────────── */
+const PRICE_STATE = {};
+
+function initPrices() {
+  Object.entries(PROJECTS).forEach(([id, p]) => {
+    const chg  = (Math.random() - 0.38) * 10;
+    const price = p.basePrice * (1 + chg / 100);
+    const hist  = Array.from({ length: 24 }, (_, i) =>
+      p.basePrice * (1 + ((Math.random() - 0.48) * 0.08 * (i / 24)))
+    );
+    hist.push(price);
+    PRICE_STATE[id] = {
+      price,
+      change24h: chg,
+      high24h:   p.basePrice * (1 + Math.random() * 0.06),
+      low24h:    p.basePrice * (1 - Math.random() * 0.04),
+      volume:    Math.floor(Math.random() * 800000 + 150000),
+      history:   hist,
+    };
+  });
+}
+
+let _priceInterval = null;
+function startPriceSim() {
+  if (_priceInterval) clearInterval(_priceInterval);
+  _priceInterval = setInterval(() => {
+    Object.entries(PRICE_STATE).forEach(([id, ps]) => {
+      const delta  = (Math.random() - 0.49) * 0.006;
+      ps.price     = Math.max(0.01, ps.price * (1 + delta));
+      ps.history.push(ps.price);
+      if (ps.history.length > 30) ps.history.shift();
+      const base   = PROJECTS[id].basePrice;
+      ps.change24h = (ps.price - base) / base * 100;
+      ps.volume   += Math.floor(Math.random() * 1200);
+    });
+    updateTickerDOM();
+    updateHeatmapCells();
+    updateTerminalBar();
+  }, 2800);
+}
+
+/* ── SPARKLINE SVG ───────────────────────────────────────── */
+function sparklineSVG(history, w = 80, h = 28) {
+  if (!history || history.length < 2) return '';
+  const min   = Math.min(...history);
+  const max   = Math.max(...history);
+  const range = max - min || 1;
+  const pts   = history.map((v, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - ((v - min) / range) * (h - 4) - 2;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const isUp = history[history.length - 1] >= history[0];
+  const c    = isUp ? '#22c55e' : '#ef4444';
+  const area = `${pts} ${w},${h} 0,${h}`;
+  return `<svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px">
+    <polyline class="spark-area" points="${area}" fill="${c}" />
+    <polyline class="spark-line"  points="${pts}" stroke="${c}" />
+  </svg>`;
+}
+
+/* ── TICKER TAPE ─────────────────────────────────────────── */
+function buildTickerItems() {
+  return Object.entries(PROJECTS).map(([id, p]) => {
+    const ps  = PRICE_STATE[id];
+    if (!ps) return '';
+    const chg = ps.change24h;
+    const cls = chg >= 0 ? 'up' : 'down';
+    const arr = chg >= 0 ? '▲' : '▼';
+    return `<span class="tick-item" data-action="select-map-project" data-id="${id}" style="cursor:pointer">
+      <span class="tick-sym">${p.symbol}</span>
+      <span class="tick-price" id="tick-p-${id}">${ps.price.toFixed(3)}</span>
+      <span class="tick-chg ${cls}" id="tick-c-${id}">${arr}${Math.abs(chg).toFixed(2)}%</span>
+    </span>`;
+  }).join('');
+}
+
+function updateTickerDOM() {
+  Object.entries(PRICE_STATE).forEach(([id, ps]) => {
+    const pEl = document.getElementById('tick-p-' + id);
+    const cEl = document.getElementById('tick-c-' + id);
+    if (!pEl || !cEl) return;
+    pEl.textContent = ps.price.toFixed(3);
+    const chg = ps.change24h;
+    cEl.textContent = (chg >= 0 ? '▲' : '▼') + Math.abs(chg).toFixed(2) + '%';
+    cEl.className   = 'tick-chg ' + (chg >= 0 ? 'up' : 'down');
+  });
+}
+
+function renderTickerTape() {
+  const track = document.getElementById('tickerTrack');
+  if (!track) return;
+  const items = buildTickerItems();
+  track.innerHTML = items + items;
+}
+
+/* ── TERMINAL BAR UPDATE ─────────────────────────────────── */
+function updateTerminalBar() {
+  const vals    = Object.values(PRICE_STATE);
+  const gainers = vals.filter(ps => ps.change24h >= 0).length;
+  const totalVol = vals.reduce((s, ps) => s + ps.volume, 0);
+  const avgChg   = vals.reduce((s, ps) => s + ps.change24h, 0) / (vals.length || 1);
+  const setEl    = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  const setCls   = (id, c) => { const e = document.getElementById(id); if (e) e.className = 'term-stat-value ' + c; };
+  setEl('tb-gainers', gainers);
+  setEl('tb-losers',  vals.length - gainers);
+  setEl('tb-vol',     (totalVol / 1000000).toFixed(2) + 'M NC');
+  setEl('tb-avg',     (avgChg >= 0 ? '+' : '') + avgChg.toFixed(2) + '%');
+  setCls('tb-avg',    avgChg >= 0 ? 'up' : 'down');
+  const bw = document.getElementById('breadth-up');
+  if (bw) bw.style.width = (gainers / vals.length * 100).toFixed(0) + '%';
+}
+
+/* ── HEATMAP ─────────────────────────────────────────────── */
+function heatClass(chg) {
+  if (chg >=  4) return 'gain-3';
+  if (chg >=  2) return 'gain-2';
+  if (chg >=  1) return 'gain-1';
+  if (chg >=  0) return 'gain-0';
+  if (chg >= -1) return 'loss-0';
+  if (chg >= -2) return 'loss-1';
+  if (chg >= -4) return 'loss-2';
+  return 'loss-3';
+}
+
+function updateHeatmapCells() {
+  Object.entries(PRICE_STATE).forEach(([id, ps]) => {
+    const cell = document.getElementById('hmap-' + id);
+    if (!cell) return;
+    const chg  = ps.change24h;
+    cell.className = 'hmap-cell ' + heatClass(chg);
+    const q = sel => cell.querySelector(sel);
+    const pEl = q('.hmap-price'); if (pEl) pEl.textContent = ps.price.toFixed(3) + ' NC';
+    const cEl = q('.hmap-chg');   if (cEl) { cEl.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%'; cEl.className = 'hmap-chg ' + (chg >= 0 ? 'up' : 'down'); }
+    const sEl = q('.hmap-sparkline'); if (sEl) sEl.innerHTML = sparklineSVG(ps.history, 100, 22);
+  });
+}
+
+function renderHeatmapHTML() {
+  return `<div class="heatmap-wrap">
+    ${Object.entries(PROJECTS).map(([id, p]) => {
+      const ps  = PRICE_STATE[id] || {};
+      const chg = ps.change24h || 0;
+      return `<div class="hmap-cell ${heatClass(chg)}" id="hmap-${id}"
+                   data-action="select-map-project" data-id="${id}" style="cursor:pointer">
+        <div>
+          <div class="hmap-sym">${p.symbol}</div>
+          <div class="hmap-name">${p.mineral}</div>
+        </div>
+        <div>
+          <div class="hmap-price">${(ps.price || p.basePrice).toFixed(3)} NC</div>
+          <div class="hmap-chg ${chg >= 0 ? 'up' : 'down'}">${(chg >= 0 ? '+' : '') + chg.toFixed(2)}%</div>
+          <div class="hmap-vol">${((ps.volume || 0) / 1000).toFixed(0)}K NC vol.</div>
+        </div>
+        <div class="hmap-sparkline">${sparklineSVG(ps.history || [], 100, 22)}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+/* ── CHILE MAP SVG ───────────────────────────────────────── */
+/*
+  Coord mapping (approximate):
+  y(lat°S) = (lat - 17.5) * 18.2   →  17.5°S = top
+  x(lon°W) = (75 - lon) * 22.2     →  75°W = left
+  Key boundaries:
+    Norte Grande: 17.5–27°S
+    Atacama:      27–29°S   → y ≈ 173–209
+    Coquimbo:     29–32°S   → y ≈ 209–268
+    Valparaíso:   32–33.3°S → y ≈ 268–295
+*/
+const MAP_PROJECTS = [
+  { id:'atacama-litio-sur',    cx:120, cy:195, region:'atacama'  },
+  { id:'andacollo-aurora',     cx: 82, cy:236, region:'coquimbo' },
+  { id:'ovalle-manganeso',     cx: 76, cy:243, region:'coquimbo' },
+  { id:'panulcillo-norte',     cx: 89, cy:241, region:'coquimbo' },
+  { id:'salamanca-plata',      cx: 94, cy:252, region:'coquimbo' },
+  { id:'choapa-veta-norte',    cx: 75, cy:259, region:'coquimbo' },
+  { id:'los-vilos-ferro',      cx: 69, cy:265, region:'coquimbo' },
+  { id:'cabildo-las-palmas',   cx: 77, cy:277, region:'valpo'    },
+  { id:'petorca-cobre-claro',  cx: 87, cy:275, region:'valpo'    },
+  { id:'cordon-los-andes',     cx:113, cy:281, region:'valpo'    },
+];
+
+function chileMapSVG(activeId = null) {
+  const pins = MAP_PROJECTS.map(mp => {
+    const p   = PROJECTS[mp.id];
+    const ps  = PRICE_STATE[mp.id] || {};
+    const chg = ps.change24h || 0;
+    const dot = chg >= 0 ? '#22c55e' : '#ef4444';
+    const color = mp.region === 'atacama' ? '#FF7C45' : mp.region === 'coquimbo' ? '#6B5CFF' : '#00D4AA';
+    const isAct = mp.id === activeId;
+    return `<g class="map-pin-group" data-map-project="${mp.id}" tabindex="0" role="button" aria-label="${p.name}">
+      <circle class="map-pin-pulse" cx="${mp.cx}" cy="${mp.cy}" r="4"
+        fill="none" stroke="${color}" stroke-width="1.2"
+        style="animation-delay:${(Math.random()*2).toFixed(1)}s"/>
+      <circle class="map-pin-dot"  cx="${mp.cx}" cy="${mp.cy}"
+        r="${isAct ? 7 : 4.5}"
+        fill="${dot}" stroke="${color}" stroke-width="${isAct ? 2.5 : 1.5}"
+        filter="url(#pin-glow)"/>
+      <text x="${mp.cx}" y="${mp.cy - 9}" text-anchor="middle"
+        font-size="6.5" font-family="Inter,sans-serif" font-weight="700"
+        fill="rgba(255,255,255,.85)" pointer-events="none">${p.symbol}</text>
+    </g>`;
+  }).join('');
+
+  return `<svg class="chile-map-svg" viewBox="0 0 200 430" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="pin-glow" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="2.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="country-glow">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Ambient glow for country -->
+  <path d="M 96,5 L 124,5 C 128,30 130,60 128,100 C 126,130 124,160 122,175
+           L 80,210 L 74,268 L 68,295 L 55,345 L 42,400 L 33,426
+           L 26,426 L 38,400 L 54,348 L 66,296 L 72,268 L 78,210
+           L 74,175 C 72,160 72,130 72,100 C 72,60 78,30 80,5 Z"
+    fill="rgba(107,92,255,.06)" filter="url(#country-glow)"/>
+
+  <!-- Norte Grande (grey) -->
+  <path class="region-north"
+    d="M 96,5 L 80,5 C 78,28 72,58 72,100 C 72,130 74,160 74,175
+       L 122,175 C 124,160 126,130 128,100 C 130,60 128,28 124,5 Z"/>
+
+  <!-- Atacama -->
+  <path class="region-atacama" id="rgn-atacama"
+    d="M 74,175 L 122,175 L 118,210 L 76,210 Z"/>
+  <text class="map-region-label" x="98" y="197" text-anchor="middle">ATACAMA</text>
+
+  <!-- Coquimbo -->
+  <path class="region-coquimbo" id="rgn-coquimbo"
+    d="M 76,210 L 118,210 L 112,268 L 68,268 Z"/>
+  <text class="map-region-label" x="92" y="244" text-anchor="middle">COQUIMBO</text>
+
+  <!-- Valparaíso -->
+  <path class="region-valpo" id="rgn-valpo"
+    d="M 68,268 L 112,268 L 114,295 L 62,295 Z"/>
+  <text class="map-region-label" x="88" y="285" text-anchor="middle">VALPARAÍSO</text>
+
+  <!-- South Chile -->
+  <path class="region-south"
+    d="M 62,295 L 114,295 L 116,345 L 108,385 L 88,422 L 50,428 L 32,420
+       L 40,400 L 54,348 L 62,295 Z"/>
+
+  <!-- Country outline stroke -->
+  <path fill="none" stroke="rgba(107,92,255,.3)" stroke-width=".8"
+    d="M 80,5 L 72,28 C 72,60 72,95 72,100 C 72,130 74,160 74,175
+       L 76,210 L 68,268 L 62,295 L 54,348 L 40,400 L 32,420
+       L 50,428 L 88,422 L 108,385 L 116,345 L 114,295 L 112,268
+       L 118,210 L 122,175 C 126,130 128,95 128,100 C 130,60 128,28 124,5 Z"/>
+
+  <!-- Compass rose -->
+  <g transform="translate(176,16)">
+    <circle r="10" fill="rgba(0,0,0,.3)" stroke="rgba(107,92,255,.4)" stroke-width=".8"/>
+    <text font-size="7" font-weight="700" fill="rgba(255,255,255,.5)"
+      text-anchor="middle" font-family="Inter,sans-serif" y="2.5">N</text>
+    <polygon points="0,-7 1.5,-3 0,-1 -1.5,-3"
+      fill="var(--accent)" opacity=".8"/>
+  </g>
+
+  <!-- Scale bar -->
+  <g transform="translate(20,418)">
+    <line x1="0" y1="0" x2="40" y2="0" stroke="rgba(255,255,255,.2)" stroke-width=".8"/>
+    <line x1="0" y1="-3" x2="0" y2="3" stroke="rgba(255,255,255,.2)" stroke-width=".8"/>
+    <line x1="40" y1="-3" x2="40" y2="3" stroke="rgba(255,255,255,.2)" stroke-width=".8"/>
+    <text font-size="6" fill="rgba(255,255,255,.3)" text-anchor="middle"
+      font-family="monospace" x="20" y="-5">≈ 200 km</text>
+  </g>
+
+  <!-- Project pins -->
+  ${pins}
+</svg>`;
+}
+
+/* ── MAP PAGE ────────────────────────────────────────────── */
+let _activeMapProject = null;
+let _mapRegionFilter  = 'all';
+let _mapView          = 'heatmap';
+
+function renderMapPage() {
+  const vals    = Object.values(PRICE_STATE);
+  const gainers = vals.filter(ps => ps.change24h >= 0).length;
+  const filtered = _mapRegionFilter === 'all'
+    ? MAP_PROJECTS
+    : MAP_PROJECTS.filter(mp => mp.region === _mapRegionFilter);
+
+  $('#root').innerHTML = `
+  <!-- TERMINAL BAR -->
+  <div class="terminal-bar">
+    <div class="max-w" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div style="display:flex;align-items:center;gap-8px">
+        <span class="live-dot"></span>
+        <span style="font-family:monospace;font-size:11px;color:var(--muted2)">
+          NEUROMARKET TERMINAL · ${new Date().toLocaleTimeString('es-CL')}
+        </span>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div class="term-stat">
+          <span class="term-stat-label">Alzas</span>
+          <span class="term-stat-value up" id="tb-gainers">${gainers}</span>
+        </div>
+        <div class="term-divider"></div>
+        <div class="term-stat">
+          <span class="term-stat-label">Bajas</span>
+          <span class="term-stat-value down" id="tb-losers">${vals.length - gainers}</span>
+        </div>
+        <div class="term-divider"></div>
+        <div class="term-stat">
+          <span class="term-stat-label">Vol. 24h</span>
+          <span class="term-stat-value neutral" id="tb-vol">—</span>
+        </div>
+        <div class="term-divider"></div>
+        <div class="term-stat">
+          <span class="term-stat-label">Var. promedio</span>
+          <span class="term-stat-value up" id="tb-avg">—</span>
+        </div>
+        <div style="min-width:100px">
+          <div style="font-size:9px;color:var(--muted2);text-align:right;margin-bottom:2px">amplitud de mercado</div>
+          <div class="breadth-bar-wrap">
+            <div class="breadth-up" id="breadth-up" style="width:${gainers * 10}%"></div>
+            <div class="breadth-flat"></div>
+            <div class="breadth-down"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w" style="padding-block:24px">
+    <!-- HEATMAP SECTION -->
+    <div class="section-head mb-12">
+      <div>
+        <p class="eyebrow">S&amp;P500 · Heat Map · Live</p>
+        <h2 class="section-title" style="font-size:20px">Mapa de calor · Tokens mineros</h2>
+      </div>
+      <div class="view-tabs">
+        <button class="view-tab ${_mapView==='heatmap'?'active':''}" data-action="map-tab" data-tab="heatmap">🔥 Calor</button>
+        <button class="view-tab ${_mapView==='table'?'active':''}" data-action="map-tab" data-tab="table">📋 Tabla</button>
+      </div>
+    </div>
+    <div id="heatmap-section" class="mb-32">
+      ${_mapView === 'heatmap' ? renderHeatmapHTML() : renderTableView()}
+    </div>
+
+    <!-- MAP + PROJECTS -->
+    <div class="section-head mb-12">
+      <div>
+        <p class="eyebrow">Geografía · Mapa interactivo</p>
+        <h2 class="section-title" style="font-size:20px">Proyectos en Chile</h2>
+      </div>
+    </div>
+    <div class="region-filter-bar">
+      ${[
+        { k:'all', cls:'all', label:'Todas las regiones' },
+        { k:'atacama', cls:'atacama', label:'🟠 Atacama' },
+        { k:'coquimbo', cls:'coquimbo', label:'🔵 Coquimbo' },
+        { k:'valpo', cls:'valpo', label:'🟢 Valparaíso' },
+      ].map(r => `<button class="region-btn ${r.cls} ${_mapRegionFilter===r.k?'active':''}"
+        data-action="region-filter" data-region="${r.k}">${r.label}</button>`).join('')}
+    </div>
+
+    <div class="map-page-layout">
+      <!-- LEFT: Chile map -->
+      <div class="chile-map-panel">
+        <div class="card" style="padding:20px 16px" id="chile-map-card">
+          ${chileMapSVG(_activeMapProject)}
+          <div class="map-legend">
+            <div class="legend-item"><div class="legend-dot" style="background:#FF7C45"></div><span style="font-size:11px">Atacama · 1 proyecto · Litio</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background:#6B5CFF"></div><span style="font-size:11px">Coquimbo · 6 proyectos · Cobre</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background:#00D4AA"></div><span style="font-size:11px">Valparaíso · 3 proyectos · Cobre/Oro</span></div>
+          </div>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+            <div style="font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);margin-bottom:8px">Seleccionado</div>
+            <div id="map-selected-info" style="font-size:12px;color:var(--muted)">
+              Clic en un marcador para ver detalles
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Project cards -->
+      <div>
+        <div class="project-panel-grid" id="project-panel-grid">
+          ${filtered.map(mp => projectCard(mp.id, mp.id === _activeMapProject)).join('')}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="map-tooltip hidden" id="mapTooltip"></div>`;
+
+  updateTerminalBar();
+  attachMapListeners();
+}
+
+function projectCard(id, active = false) {
+  const p     = PROJECTS[id];
+  const ps    = PRICE_STATE[id] || {};
+  const chg   = ps.change24h || 0;
+  const price = ps.price || p.basePrice;
+  const isUp  = chg >= 0;
+  const sells = state.sells.filter(l => l.projectId === id).length;
+  const aucs  = state.auctions.filter(a => a.projectId === id && a.endsAt > Date.now()).length;
+  const lo    = ps.low24h  || price * 0.97;
+  const hi    = ps.high24h || price * 1.03;
+  const rng   = hi - lo || 1;
+  const barPct = Math.min(100, Math.max(5, ((price - lo) / rng) * 100)).toFixed(0);
+  return `<div class="proj-card ${active ? 'active' : ''}" id="pcard-${id}"
+               data-action="select-map-project" data-id="${id}">
+    <div class="proj-card-top">
+      <div>
+        <div class="proj-sym">${p.symbol}</div>
+        <div class="proj-name">${p.name}</div>
+        <div style="font-size:10px;color:var(--muted2);margin-top:2px">${p.icon} ${p.mineral} · ${p.region}</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-family:monospace;font-size:15px;font-weight:700">${price.toFixed(3)}</div>
+        <div class="${isUp ? 'text-success' : 'text-danger'}" style="font-size:11px;font-weight:700">
+          ${isUp ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%
+        </div>
+      </div>
+    </div>
+    <div style="padding:0 16px 6px">${sparklineSVG(ps.history || [], 240, 38)}</div>
+    <div class="proj-card-body">
+      <div class="proj-metric-row">
+        <div class="proj-metric"><div class="proj-metric-label">Vol. 24h</div><div class="proj-metric-val" style="color:var(--accent)">${((ps.volume||0)/1000).toFixed(0)}K</div></div>
+        <div class="proj-metric"><div class="proj-metric-label">Órdenes</div><div class="proj-metric-val">${sells}</div></div>
+        <div class="proj-metric"><div class="proj-metric-label">Subastas</div><div class="proj-metric-val">${aucs}</div></div>
+        <div class="proj-metric"><div class="proj-metric-label">Yield</div><div class="proj-metric-val" style="color:var(--success)">${p.yield}%</div></div>
+      </div>
+    </div>
+    <div class="proj-bar-wrap">
+      <div class="proj-bar-label">
+        <span>Mín ${lo.toFixed(3)}</span><span>Máx ${hi.toFixed(3)}</span>
+      </div>
+      <div class="proj-bar"><div class="proj-bar-fill" style="width:${barPct}%"></div></div>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px">
+      <button class="btn btn-primary btn-sm" style="flex:1;font-size:11px"
+        data-action="goto-market-symbol" data-sym="${p.symbol}">Comprar</button>
+      <button class="btn btn-market btn-sm" style="flex:1;font-size:11px"
+        data-action="goto-auction-symbol" data-sym="${p.symbol}">Subastar</button>
+    </div>
+  </div>`;
+}
+
+function renderTableView() {
+  const rows = Object.entries(PROJECTS).map(([id, p]) => {
+    const ps    = PRICE_STATE[id] || {};
+    const chg   = ps.change24h || 0;
+    const price = ps.price || p.basePrice;
+    const isUp  = chg >= 0;
+    return `<tr style="cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s"
+                data-action="select-map-project" data-id="${id}"
+                onmouseover="this.style.background='var(--surface)'"
+                onmouseout="this.style.background=''">
+      <td style="padding:10px 14px;font-weight:900;color:var(--primary);letter-spacing:.04em">${p.symbol}</td>
+      <td style="padding:10px 14px;font-size:13px">${p.name}</td>
+      <td style="padding:10px 14px;color:var(--muted);font-size:12px">${p.icon} ${p.mineral}</td>
+      <td style="padding:10px 14px;font-family:monospace;font-weight:700">${price.toFixed(3)} NC</td>
+      <td style="padding:10px 14px">
+        <span style="font-weight:700;color:${isUp ? 'var(--success)' : 'var(--danger)'}">
+          ${isUp ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%
+        </span>
+      </td>
+      <td style="padding:10px 14px;color:var(--muted);font-size:12px">${((ps.volume||0)/1000).toFixed(0)}K NC</td>
+      <td style="padding:10px 14px;color:var(--success);font-weight:700">${p.yield}%</td>
+      <td style="padding:10px 14px;width:100px">${sparklineSVG(ps.history||[], 90, 26)}</td>
+    </tr>`;
+  }).join('');
+  return `<div style="overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-lg)">
+    <table style="width:100%;border-collapse:collapse">
+      <thead>
+        <tr style="background:var(--surface)">
+          ${['Símbolo','Proyecto','Mineral','Precio NC','Var. 24h','Vol. 24h','Yield','Gráfico']
+            .map(h=>`<th style="padding:8px 14px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;border-bottom:1px solid var(--border)">${h}</th>`)
+            .join('')}
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
+function attachMapListeners() {
+  const tooltip = document.getElementById('mapTooltip');
+
+  document.querySelectorAll('.map-pin-group').forEach(g => {
+    const pid = g.dataset.mapProject;
+    const p   = PROJECTS[pid];
+
+    g.addEventListener('mouseenter', e => {
+      if (!tooltip) return;
+      const ps  = PRICE_STATE[pid] || {};
+      const chg = ps.change24h || 0;
+      tooltip.innerHTML = `
+        <div class="map-tt-sym">${p.symbol}</div>
+        <div class="map-tt-name">${p.name}</div>
+        <div class="map-tt-row"><span>${p.mineral}</span><span style="color:var(--muted)">${p.region}</span></div>
+        <div class="map-tt-row"><span>Precio</span><span class="map-tt-val">${(ps.price||p.basePrice).toFixed(3)} NC</span></div>
+        <div class="map-tt-row"><span>Var. 24h</span><span class="map-tt-chg ${chg>=0?'up':'down'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span></div>
+        <div class="map-tt-row"><span>Yield</span><span class="map-tt-val" style="color:var(--success)">${p.yield}%</span></div>`;
+      tooltip.classList.remove('hidden');
+    });
+    g.addEventListener('mousemove', e => {
+      if (!tooltip) return;
+      tooltip.style.left = (e.clientX + 14) + 'px';
+      tooltip.style.top  = (e.clientY - 10) + 'px';
+    });
+    g.addEventListener('mouseleave', () => { if (tooltip) tooltip.classList.add('hidden'); });
+    g.addEventListener('click', () => {
+      if (tooltip) tooltip.classList.add('hidden');
+      _activeMapProject = pid;
+      document.querySelectorAll('.proj-card').forEach(c => c.classList.remove('active'));
+      const card = document.getElementById('pcard-' + pid);
+      if (card) { card.classList.add('active'); card.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
+      const info = document.getElementById('map-selected-info');
+      const ps   = PRICE_STATE[pid] || {};
+      const chg  = ps.change24h || 0;
+      if (info) info.innerHTML = `<strong style="color:var(--ink)">${p.symbol} — ${p.name}</strong><br>
+        <span style="font-family:monospace">${(ps.price||p.basePrice).toFixed(3)} NC</span>
+        <span style="margin-left:8px;font-size:11px;color:${chg>=0?'var(--success)':'var(--danger)'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>`;
+      document.querySelectorAll('.map-pin-dot').forEach(d => d.setAttribute('r', '4.5'));
+      const dot = g.querySelector('.map-pin-dot');
+      if (dot) dot.setAttribute('r', '7');
+    });
+  });
+
+  ['atacama','coquimbo','valpo'].forEach(r => {
+    document.getElementById('rgn-' + r)?.addEventListener('click', () => {
+      _mapRegionFilter = r;
+      renderMapPage();
+    });
+  });
+}
+
 /* ── INITIAL SELL ORDERS (precio fijo) ───────────────────── */
 const INITIAL_SELL_ORDERS = [
   { id:'sell-001', type:'sell', projectId:'andacollo-aurora',   seller:'did:neuron:0x4a2f...b81c', qty:8500,  price:1.20, createdAt: Date.now() - 2*3600000 },
@@ -117,6 +658,7 @@ function calcCommission(total) {
 /* ── ROUTER ──────────────────────────────────────────────── */
 const routes = {
   '/':              () => renderLanding(),
+  '/map':           () => renderMapPage(),
   '/market':        () => renderMarket(),
   '/auctions':      () => renderAuctions(),
   '/wallet':        () => renderWallet(),
@@ -1571,6 +2113,23 @@ document.addEventListener('click', e => {
     case 'goto-dashboard':       navigate('/dashboard'); break;
     case 'close-modal':          closeModal(); break;
     case 'close-modal-goto-wallet': closeModal(); navigate('/wallet'); break;
+
+    case 'select-map-project':
+      _activeMapProject = t.dataset.id;
+      navigate('/map');
+      break;
+    case 'region-filter':
+      _mapRegionFilter = t.dataset.region;
+      renderMapPage(); break;
+    case 'map-tab':
+      _mapView = t.dataset.tab;
+      renderMapPage(); break;
+    case 'goto-market-symbol':
+      state.filters.q = t.dataset.sym || '';
+      navigate('/market'); break;
+    case 'goto-auction-symbol':
+      navigate('/auctions'); break;
+
     case 'logout':
       state.user = null; save();
       toast('Sesión cerrada', '', 'info');
@@ -1594,5 +2153,8 @@ $('#hamburger')?.addEventListener('click', () => {
 
 /* ── INIT ────────────────────────────────────────────────── */
 loadSaved();
+initPrices();
+renderTickerTape();
+startPriceSim();
 window.addEventListener('hashchange', () => { closeModal(); router(); });
 router();
