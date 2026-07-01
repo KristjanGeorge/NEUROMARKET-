@@ -1,0 +1,23 @@
+# neuromarket-web — Next.js 14 Dockerfile
+FROM node:20-alpine
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY package.json ./
+RUN pnpm install
+
+COPY . .
+
+ARG NEXT_PUBLIC_API_URL=http://marketplace-service:3003
+ARG NEXT_PUBLIC_NEURO_ID_URL=http://neuro-id-service:6000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_NEURO_ID_URL=$NEXT_PUBLIC_NEURO_ID_URL
+
+RUN pnpm build
+
+EXPOSE 3010
+ENV PORT=3010
+
+CMD ["pnpm", "start"]

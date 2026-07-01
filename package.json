@@ -1,0 +1,10 @@
+{
+  "name": "neuromarket",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter marketplace-service dev",
+    "build": "pnpm --filter marketplace-service build && pnpm --filter neuromarket-web build",
+    "clean": "pnpm --filter '*' exec rimraf dist .next"
+  }
+}

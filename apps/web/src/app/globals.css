@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground: #ffffff;
+  --background: #050D1A;
+}
+
+body {
+  background-color: #050D1A;
+  color: #ffffff;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track { background: #0A1628; }
+::-webkit-scrollbar-thumb { background: #1A3560; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #00C2FF; }
+
+.progress-bar {
+  background: linear-gradient(90deg, #00C2FF, #0077ff);
+  border-radius: 2px;
+  transition: width 0.5s ease;
+}
+
+.card-hover {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 32px rgba(0, 194, 255, 0.15);
+}
+
+.btn-primary {
+  background: #00C2FF;
+  color: #050D1A;
+  font-weight: 700;
+  padding: 0.625rem 1.5rem;
+  border-radius: 0.5rem;
+  transition: opacity 0.15s;
+}
+.btn-primary:hover { opacity: 0.85; }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-outline {
+  border: 1px solid #1A3560;
+  color: #8BA3C7;
+  padding: 0.625rem 1.5rem;
+  border-radius: 0.5rem;
+  transition: border-color 0.15s, color 0.15s;
+}
+.btn-outline:hover { border-color: #00C2FF; color: #fff; }
